@@ -10,7 +10,7 @@ if ($realBaseDir === false) {
     exit;
 }
 
-// منع تمرير مسارات ملفات مباشرة من المستخدم
+// Block direct file parameter access
 if (isset($_GET['file'])) {
     http_response_code(400);
     echo "Direct file access is not allowed.";
@@ -38,12 +38,16 @@ if (!$book || empty($book['book_file'])) {
     exit;
 }
 
-// قائمة بيضاء بالملفات المسموحة والتحقق من عدم وجود محاولات اجتياز مسار
+// Allow-list for all 8 books and strict path traversal check
 $allowedFiles = [
     'little-women.txt',
     'pride-and-prejudice.txt',
     'the-secret-garden.txt',
     'anne-of-green-gables.txt',
+    'a-little-princess.txt',
+    'black-beauty.txt',
+    'heidi.txt',
+    'the-wind-in-the-willows.txt',
 ];
 
 $dbFileName = basename($book['book_file']);
@@ -61,7 +65,7 @@ if (
 $targetPath = $realBaseDir . DIRECTORY_SEPARATOR . $dbFileName;
 $realTargetPath = realpath($targetPath);
 
-// التأكد من أن المسار الفعلي يقع داخل مجلد book_files فقط
+// Ensure resolved path stays strictly inside book_files/
 if (
     $realTargetPath === false ||
     strpos($realTargetPath, $realBaseDir . DIRECTORY_SEPARATOR) !== 0 ||
@@ -73,13 +77,14 @@ if (
 }
 
 $mode = (isset($_GET['mode']) && $_GET['mode'] === 'download') ? 'download' : 'view';
+$safeDownloadName = str_replace(['"', "\r", "\n"], '', $dbFileName);
 
 if ($mode === 'download') {
     header('Content-Type: application/octet-stream');
-    header('Content-Disposition: attachment; filename="' . $dbFileName . '"');
+    header('Content-Disposition: attachment; filename="' . $safeDownloadName . '"');
 } else {
     header('Content-Type: text/plain; charset=utf-8');
-    header('Content-Disposition: inline; filename="' . $dbFileName . '"');
+    header('Content-Disposition: inline; filename="' . $safeDownloadName . '"');
 }
 
 header('X-Content-Type-Options: nosniff');
