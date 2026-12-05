@@ -14,7 +14,7 @@ if ($method === "GET") {
     if ($search !== "" && $genre !== "" && strtolower($genre) !== "all") {
         $like = "%" . $search . "%";
         $stmt = $conn->prepare(
-            "SELECT id, title, author, genre, publication_year, description, cover_image, created_at
+            "SELECT id, title, author, genre, publication_year, description, cover_image, book_file, created_at
              FROM books
              WHERE (title LIKE ? OR author LIKE ?) AND genre = ?
              ORDER BY id DESC"
@@ -23,7 +23,7 @@ if ($method === "GET") {
     } elseif ($search !== "") {
         $like = "%" . $search . "%";
         $stmt = $conn->prepare(
-            "SELECT id, title, author, genre, publication_year, description, cover_image, created_at
+            "SELECT id, title, author, genre, publication_year, description, cover_image, book_file, created_at
              FROM books
              WHERE title LIKE ? OR author LIKE ?
              ORDER BY id DESC"
@@ -31,7 +31,7 @@ if ($method === "GET") {
         $stmt->bind_param("ss", $like, $like);
     } elseif ($genre !== "" && strtolower($genre) !== "all") {
         $stmt = $conn->prepare(
-            "SELECT id, title, author, genre, publication_year, description, cover_image, created_at
+            "SELECT id, title, author, genre, publication_year, description, cover_image, book_file, created_at
              FROM books
              WHERE genre = ?
              ORDER BY id DESC"
@@ -39,7 +39,7 @@ if ($method === "GET") {
         $stmt->bind_param("s", $genre);
     } else {
         $stmt = $conn->prepare(
-            "SELECT id, title, author, genre, publication_year, description, cover_image, created_at
+            "SELECT id, title, author, genre, publication_year, description, cover_image, book_file, created_at
              FROM books
              ORDER BY id DESC"
         );
@@ -57,7 +57,7 @@ if ($method === "GET") {
     exit;
 }
 
-// Admin + CSRF
+// Admin + CSRF protection for state-changing requests
 require_admin(true);
 
 $postedToken = $_POST["csrf_token"] ?? $_SERVER["HTTP_X_CSRF_TOKEN"] ?? "";
@@ -70,6 +70,16 @@ if (!is_string($postedToken) || empty($_SESSION["csrf_token"]) || !hash_equals($
 $action = $_POST["action"] ?? "create";
 $maxYear = (int)date("Y");
 $allowedExtensions = ["png", "jpg", "jpeg", "webp", "gif"];
+$allowedBookFiles = [
+    "little-women.txt",
+    "pride-and-prejudice.txt",
+    "the-secret-garden.txt",
+    "anne-of-green-gables.txt",
+    "a-little-princess.txt",
+    "black-beauty.txt",
+    "heidi.txt",
+    "the-wind-in-the-willows.txt",
+];
 
 if ($action === "create") {
     $title = trim($_POST["title"] ?? "");
@@ -79,9 +89,14 @@ if ($action === "create") {
     $description = trim($_POST["description"] ?? "");
     $cover = basename(trim($_POST["cover_image"] ?? "little-women.png"));
     $ext = strtolower(pathinfo($cover, PATHINFO_EXTENSION));
+    $bookFile = basename(trim($_POST["book_file"] ?? "little-women.txt"));
 
     if (!in_array($ext, $allowedExtensions, true)) {
         $cover = "little-women.png";
+    }
+
+    if (!in_array($bookFile, $allowedBookFiles, true)) {
+        $bookFile = "little-women.txt";
     }
 
     if ($title === "" || $author === "" || $genre === "" || $description === "" || $year === false || $year < 1000 || $year > $maxYear) {
@@ -91,10 +106,10 @@ if ($action === "create") {
     }
 
     $stmt = $conn->prepare(
-        "INSERT INTO books (title, author, genre, publication_year, description, cover_image)
-         VALUES (?, ?, ?, ?, ?, ?)"
+        "INSERT INTO books (title, author, genre, publication_year, description, cover_image, book_file)
+         VALUES (?, ?, ?, ?, ?, ?, ?)"
     );
-    $stmt->bind_param("sssiss", $title, $author, $genre, $year, $description, $cover);
+    $stmt->bind_param("sssiss", $title, $author, $genre, $year, $description, $cover, $bookFile);
     $ok = $stmt->execute();
     $newId = $stmt->insert_id;
     $stmt->close();
