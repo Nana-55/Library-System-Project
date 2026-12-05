@@ -10,7 +10,7 @@ if ($realBaseDir === false) {
     exit;
 }
 
-// Block direct file parameter access
+// Block direct file path parameter
 if (isset($_GET['file'])) {
     http_response_code(400);
     echo "Direct file access is not allowed.";
@@ -18,44 +18,37 @@ if (isset($_GET['file'])) {
 }
 
 $bookId = isset($_GET['id']) ? filter_var($_GET['id'], FILTER_VALIDATE_INT) : false;
-
-if ($bookId === false || $bookId <= 0) {
+if ($bookId === false \vert{}\vert{}$bookId <= 0) {
     http_response_code(400);
     echo "Invalid book ID.";
     exit;
 }
 
-$stmt = $conn->prepare("SELECT title, book_file FROM books WHERE id = ?");
-$stmt->bind_param("i", $bookId);
-$stmt->execute();
-$result = $stmt->get_result();
-$book = $result->fetch_assoc();
-$stmt->close();
+$stmt =$conn->prepare("SELECT title, book_file FROM books WHERE id = ?");
+if (!$stmt) {
+    http_response_code(500);
+    echo "Database query failed.";
+    exit;
+}
 
-if (!$book || empty($book['book_file'])) {
+$stmt->bind_param("i", $bookId);
+$stmt->execute();$result = $stmt->get_result();$book = $result->fetch_assoc();$stmt->close();
+
+if (!$book \vert{}\vert{} empty($book['book_file'])) {
     http_response_code(404);
     echo "Book file not found.";
     exit;
 }
 
-// Allow-list for all 8 books and strict path traversal check
-$allowedFiles = [
-    'little-women.txt',
-    'pride-and-prejudice.txt',
-    'the-secret-garden.txt',
-    'anne-of-green-gables.txt',
-    'a-little-princess.txt',
-    'black-beauty.txt',
-    'heidi.txt',
-    'the-wind-in-the-willows.txt',
-];
-
-$dbFileName = basename($book['book_file']);
+// Strict filename validation: basename match, no traversal, safe characters, .txt only
+$rawFileName =$book['book_file'];
+$dbFileName = basename($rawFileName);
+$ext = strtolower(pathinfo($dbFileName, PATHINFO_EXTENSION));
 
 if (
-    $dbFileName !== $book['book_file'] ||
-    strpos($book['book_file'], '..') !== false ||
-    !in_array($dbFileName, $allowedFiles, true)
+    $dbFileName !==$rawFileName ||
+    strpos($rawFileName, '..') !== false ||
+    !preg_match('/^[a-zA-Z0-9._-]+$/', $dbFileName) \vert{}\vert{}$ext !== 'txt'
 ) {
     http_response_code(403);
     echo "Access to this file is restricted.";
@@ -68,15 +61,15 @@ $realTargetPath = realpath($targetPath);
 // Ensure resolved path stays strictly inside book_files/
 if (
     $realTargetPath === false ||
-    strpos($realTargetPath, $realBaseDir . DIRECTORY_SEPARATOR) !== 0 ||
+    strpos($realTargetPath,$realBaseDir . DIRECTORY_SEPARATOR) !== 0 ||
     !is_file($realTargetPath)
 ) {
-    http_response_code(403);
-    echo "Invalid file path.";
+    http_response_code(404);
+    echo "Book file not found on server.";
     exit;
 }
 
-$mode = (isset($_GET['mode']) && $_GET['mode'] === 'download') ? 'download' : 'view';
+$mode = (isset($_GET['mode']) &&$_GET['mode'] === 'download') ? 'download' : 'view';
 $safeDownloadName = str_replace(['"', "\r", "\n"], '', $dbFileName);
 
 if ($mode === 'download') {
