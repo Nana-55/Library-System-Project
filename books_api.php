@@ -67,6 +67,33 @@ if (!is_string($postedToken) || empty($_SESSION["csrf_token"]) || !hash_equals($
     exit;
 }
 
+function validate_book_fields(array $source, int $maxYear): ?array
+{
+    $title = trim($source["title"] ?? "");
+    $author = trim($source["author"] ?? "");
+    $genre = trim($source["genre"] ?? "");
+    $year = filter_var($source["year"] ?? 0, FILTER_VALIDATE_INT);
+    $description = trim($source["description"] ?? "");
+
+    if (
+        $title === "" || mb_strlen($title) > 120 ||
+        $author === "" || mb_strlen($author) > 120 ||
+        $genre === "" || mb_strlen($genre) > 60 ||
+        $description === "" || mb_strlen($description) > 2000 ||
+        $year === false || $year < 1000 || $year > $maxYear
+    ) {
+        return null;
+    }
+
+    return [
+        "title" => $title,
+        "author" => $author,
+        "genre" => $genre,
+        "year" => (int)$year,
+        "description" => $description,
+    ];
+}
+
 $action = $_POST["action"] ?? "create";
 $maxYear = (int)date("Y");
 $allowedExtensions = ["png", "jpg", "jpeg", "webp", "gif"];
@@ -82,34 +109,38 @@ $allowedBookFiles = [
 ];
 
 if ($action === "create") {
-    $title = trim($_POST["title"] ?? "");
-    $author = trim($_POST["author"] ?? "");
-    $genre = trim($_POST["genre"] ?? "");
-    $year = filter_var($_POST["year"] ?? 0, FILTER_VALIDATE_INT);
-    $description = trim($_POST["description"] ?? "");
+    $fields = validate_book_fields($_POST, $maxYear);
+    if ($fields === null) {
+        http_response_code(400);
+        echo json_encode(["ok" => false, "error" => "Invalid book data."]);
+        exit;
+    }
+
     $cover = basename(trim($_POST["cover_image"] ?? "little-women.png"));
     $ext = strtolower(pathinfo($cover, PATHINFO_EXTENSION));
-    $bookFile = basename(trim($_POST["book_file"] ?? "little-women.txt"));
-
     if (!in_array($ext, $allowedExtensions, true)) {
         $cover = "little-women.png";
     }
 
+    $bookFile = basename(trim($_POST["book_file"] ?? "little-women.txt"));
     if (!in_array($bookFile, $allowedBookFiles, true)) {
         $bookFile = "little-women.txt";
-    }
-
-    if ($title === "" || $author === "" || $genre === "" || $description === "" || $year === false || $year < 1000 || $year > $maxYear) {
-        http_response_code(400);
-        echo json_encode(["ok" => false, "error" => "Invalid book data."]);
-        exit;
     }
 
     $stmt = $conn->prepare(
         "INSERT INTO books (title, author, genre, publication_year, description, cover_image, book_file)
          VALUES (?, ?, ?, ?, ?, ?, ?)"
     );
-    $stmt->bind_param("sssiss", $title, $author, $genre, $year, $description, $cover, $bookFile);
+    $stmt->bind_param(
+        "sssissi",
+        $fields["title"],
+        $fields["author"],
+        $fields["genre"],
+        $fields["year"],
+        $fields["description"],
+        $cover,
+        $bookFile
+    );
     $ok = $stmt->execute();
     $newId = $stmt->insert_id;
     $stmt->close();
@@ -126,13 +157,9 @@ if ($action === "create") {
 
 if ($action === "update") {
     $id = filter_var($_POST["id"] ?? 0, FILTER_VALIDATE_INT);
-    $title = trim($_POST["title"] ?? "");
-    $author = trim($_POST["author"] ?? "");
-    $genre = trim($_POST["genre"] ?? "");
-    $year = filter_var($_POST["year"] ?? 0, FILTER_VALIDATE_INT);
-    $description = trim($_POST["description"] ?? "");
+    $fields = validate_book_fields($_POST, $maxYear);
 
-    if ($id === false || $id <= 0 || $title === "" || $author === "" || $genre === "" || $description === "" || $year === false || $year < 1000 || $year > $maxYear) {
+    if ($id === false || $id <= 0 || $fields === null) {
         http_response_code(400);
         echo json_encode(["ok" => false, "error" => "Invalid update input."]);
         exit;
@@ -143,7 +170,15 @@ if ($action === "update") {
          SET title = ?, author = ?, genre = ?, publication_year = ?, description = ?
          WHERE id = ?"
     );
-    $stmt->bind_param("sssisi", $title, $author, $genre, $year, $description, $id);
+    $stmt->bind_param(
+        "sssisi",
+        $fields["title"],
+        $fields["author"],
+        $fields["genre"],
+        $fields["year"],
+        $fields["description"],
+        $id
+    );
     $ok = $stmt->execute();
     $stmt->close();
 
