@@ -7,25 +7,30 @@ require_once __DIR__ . "/includes/authz.php";
 
 $method = $_SERVER["REQUEST_METHOD"] ?? "GET";
 
+function escape_like(string $value): string
+{
+    return addcslashes($value, "\\%_");
+}
+
 if ($method === "GET") {
     $search = trim($_GET["q"] ?? "");
     $genre = trim($_GET["genre"] ?? "");
 
     if ($search !== "" && $genre !== "" && strtolower($genre) !== "all") {
-        $like = "%" . $search . "%";
+        $like = "%" . escape_like($search) . "%";
         $stmt = $conn->prepare(
             "SELECT id, title, author, genre, publication_year, description, cover_image, book_file, created_at
              FROM books
-             WHERE (title LIKE ? OR author LIKE ?) AND genre = ?
+             WHERE (title LIKE ? ESCAPE '\\\\' OR author LIKE ? ESCAPE '\\\\') AND genre = ?
              ORDER BY id DESC"
         );
         $stmt->bind_param("sss", $like, $like, $genre);
     } elseif ($search !== "") {
-        $like = "%" . $search . "%";
+        $like = "%" . escape_like($search) . "%";
         $stmt = $conn->prepare(
             "SELECT id, title, author, genre, publication_year, description, cover_image, book_file, created_at
              FROM books
-             WHERE title LIKE ? OR author LIKE ?
+             WHERE title LIKE ? ESCAPE '\\\\' OR author LIKE ? ESCAPE '\\\\'
              ORDER BY id DESC"
         );
         $stmt->bind_param("ss", $like, $like);
@@ -94,37 +99,42 @@ function validate_book_fields(array $source, int $maxYear): ?array
     ];
 }
 
+function sanitize_asset_filename(?string $raw, array $allowedExts, string $default): ?string
+{
+    if ($raw === null || trim($raw) === "") {
+        return $default;
+    }
+
+    $trimmed = trim($raw);
+    $base = basename($trimmed);
+    $ext = strtolower(pathinfo($base, PATHINFO_EXTENSION));
+
+    if (
+        $base !== $trimmed ||
+        strpos($trimmed, "..") !== false ||
+        !preg_match('/^[a-zA-Z0-9._-]+$/', $base) ||
+        !in_array($ext, $allowedExts, true)
+    ) {
+        return null;
+    }
+
+    return $base;
+}
+
 $action = $_POST["action"] ?? "create";
 $maxYear = (int)date("Y");
-$allowedExtensions = ["png", "jpg", "jpeg", "webp", "gif"];
-$allowedBookFiles = [
-    "little-women.txt",
-    "pride-and-prejudice.txt",
-    "the-secret-garden.txt",
-    "anne-of-green-gables.txt",
-    "a-little-princess.txt",
-    "black-beauty.txt",
-    "heidi.txt",
-    "the-wind-in-the-willows.txt",
-];
+$allowedImageExts = ["png", "jpg", "jpeg", "webp", "gif"];
+$allowedBookExts = ["txt"];
 
 if ($action === "create") {
     $fields = validate_book_fields($_POST, $maxYear);
-    if ($fields === null) {
+    $cover = sanitize_asset_filename($_POST["cover_image"] ?? null, $allowedImageExts, "little-women.png");
+    $bookFile = sanitize_asset_filename($_POST["book_file"] ?? null, $allowedBookExts, "little-women.txt");
+
+    if ($fields === null || $cover === null || $bookFile === null) {
         http_response_code(400);
-        echo json_encode(["ok" => false, "error" => "Invalid book data."]);
+        echo json_encode(["ok" => false, "error" => "Invalid book data or file format."]);
         exit;
-    }
-
-    $cover = basename(trim($_POST["cover_image"] ?? "little-women.png"));
-    $ext = strtolower(pathinfo($cover, PATHINFO_EXTENSION));
-    if (!in_array($ext, $allowedExtensions, true)) {
-        $cover = "little-women.png";
-    }
-
-    $bookFile = basename(trim($_POST["book_file"] ?? "little-women.txt"));
-    if (!in_array($bookFile, $allowedBookFiles, true)) {
-        $bookFile = "little-women.txt";
     }
 
     $stmt = $conn->prepare(
@@ -165,20 +175,68 @@ if ($action === "update") {
         exit;
     }
 
-    $stmt = $conn->prepare(
-        "UPDATE books
-         SET title = ?, author = ?, genre = ?, publication_year = ?, description = ?
-         WHERE id = ?"
-    );
-    $stmt->bind_param(
-        "sssisi",
-        $fields["title"],
-        $fields["author"],
-        $fields["genre"],
-        $fields["year"],
-        $fields["description"],
-        $id
-    );
+    $hasCover = array_key_exists("cover_image", $_POST) && trim((string)$_POST["cover_image"]) !== "";
+    $hasBookFile = array_key_exists("book_file", $_POST) && trim((string)$_POST["book_file"]) !== "";
+
+    if ($hasCover || $hasBookFile) {
+        $cur = $conn->prepare("SELECT cover_image, book_file FROM books WHERE id = ?");
+        $cur->bind_param("i", $id);
+        $cur->execute();
+        $existing = $cur->get_result()->fetch_assoc();
+        $cur->close();
+
+        if (!$existing) {
+            http_response_code(404);
+            echo json_encode(["ok" => false, "error" => "Book not found."]);
+            exit;
+        }
+
+        $cover = $hasCover
+            ? sanitize_asset_filename($_POST["cover_image"], $allowedImageExts, $existing["cover_image"])
+            : $existing["cover_image"];
+        $bookFile = $hasBookFile
+            ? sanitize_asset_filename($_POST["book_file"], $allowedBookExts, $existing["book_file"])
+            : $existing["book_file"];
+
+        if ($cover === null || $bookFile === null) {
+            http_response_code(400);
+            echo json_encode(["ok" => false, "error" => "Invalid cover image or book file."]);
+            exit;
+        }
+
+        $stmt = $conn->prepare(
+            "UPDATE books
+             SET title = ?, author = ?, genre = ?, publication_year = ?, description = ?, cover_image = ?, book_file = ?
+             WHERE id = ?"
+        );
+        $stmt->bind_param(
+            "sssisssi",
+            $fields["title"],
+            $fields["author"],
+            $fields["genre"],
+            $fields["year"],
+            $fields["description"],
+            $cover,
+            $bookFile,
+            $id
+        );
+    } else {
+        $stmt = $conn->prepare(
+            "UPDATE books
+             SET title = ?, author = ?, genre = ?, publication_year = ?, description = ?
+             WHERE id = ?"
+        );
+        $stmt->bind_param(
+            "sssisi",
+            $fields["title"],
+            $fields["author"],
+            $fields["genre"],
+            $fields["year"],
+            $fields["description"],
+            $id
+        );
+    }
+
     $ok = $stmt->execute();
     $stmt->close();
 
