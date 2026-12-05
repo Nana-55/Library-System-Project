@@ -11,6 +11,11 @@ $method = $_SERVER["REQUEST_METHOD"] ?? "GET";
 
 if ($method === "GET") {
     $stmt = $conn->prepare("SELECT id, full_name, email, role, created_at FROM users ORDER BY id ASC");
+    if (!$stmt) {
+        http_response_code(500);
+        echo json_encode(["ok" => false, "error" => "Database query failed."]);
+        exit;
+    }
     $stmt->execute();
     $res = $stmt->get_result();
     $users = [];
@@ -40,7 +45,6 @@ if ($action === "delete") {
         exit;
     }
 
-    // Preventing an admin from deleting their own account (and keeping at least one admin)
     if (!can_delete_user((int)$targetId, $conn)) {
         http_response_code(403);
         echo json_encode(["ok" => false, "error" => "Action forbidden: cannot delete current admin or last admin account."]);
@@ -48,6 +52,11 @@ if ($action === "delete") {
     }
 
     $stmt = $conn->prepare("DELETE FROM users WHERE id = ?");
+    if (!$stmt) {
+        http_response_code(500);
+        echo json_encode(["ok" => false, "error" => "Database delete failed."]);
+        exit;
+    }
     $stmt->bind_param("i", $targetId);
     $ok = $stmt->execute();
     $stmt->close();
