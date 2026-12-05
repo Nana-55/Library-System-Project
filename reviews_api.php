@@ -19,6 +19,11 @@ if ($method === "GET") {
              WHERE r.book_id = ?
              ORDER BY r.id DESC"
         );
+        if (!$stmt) {
+            http_response_code(500);
+            echo json_encode(["ok" => false, "error" => "Database query failed."]);
+            exit;
+        }
         $stmt->bind_param("i", $bookId);
     } else {
         $stmt = $conn->prepare(
@@ -28,6 +33,11 @@ if ($method === "GET") {
              JOIN books b ON r.book_id = b.id
              ORDER BY r.id DESC"
         );
+        if (!$stmt) {
+            http_response_code(500);
+            echo json_encode(["ok" => false, "error" => "Database query failed."]);
+            exit;
+        }
     }
 
     $stmt->execute();
@@ -59,14 +69,18 @@ if ($action === "create") {
     $rating = filter_var($_POST["rating"] ?? 0, FILTER_VALIDATE_INT);
     $comment = trim($_POST["comment"] ?? "");
 
-    if ($bookId === false || $bookId <= 0 || $rating === false || $rating < 1 || $rating > 5 || $comment === "") {
+    if ($bookId === false || $bookId <= 0 || $rating === false || $rating < 1 || $rating > 5 || $comment === "" || mb_strlen($comment) > 1000) {
         http_response_code(400);
         echo json_encode(["ok" => false, "error" => "Invalid review input."]);
         exit;
     }
 
-    // Ensure the referenced book exists before inserting a review
     $bookCheck = $conn->prepare("SELECT id FROM books WHERE id = ?");
+    if (!$bookCheck) {
+        http_response_code(500);
+        echo json_encode(["ok" => false, "error" => "Database check failed."]);
+        exit;
+    }
     $bookCheck->bind_param("i", $bookId);
     $bookCheck->execute();
     $bookExists = (bool)$bookCheck->get_result()->fetch_assoc();
@@ -82,6 +96,11 @@ if ($action === "create") {
         "INSERT INTO reviews (book_id, user_id, rating, comment)
          VALUES (?, ?, ?, ?)"
     );
+    if (!$stmt) {
+        http_response_code(500);
+        echo json_encode(["ok" => false, "error" => "Database insert failed."]);
+        exit;
+    }
     $stmt->bind_param("iiis", $bookId, $currentUserId, $rating, $comment);
     $ok = $stmt->execute();
     $newId = $stmt->insert_id;
@@ -105,8 +124,12 @@ if ($action === "update" || $action === "delete") {
         exit;
     }
 
-    // Verifying the existence of the review and retrieving its true owner from the database
     $check = $conn->prepare("SELECT user_id FROM reviews WHERE id = ?");
+    if (!$check) {
+        http_response_code(500);
+        echo json_encode(["ok" => false, "error" => "Database check failed."]);
+        exit;
+    }
     $check->bind_param("i", $reviewId);
     $check->execute();
     $row = $check->get_result()->fetch_assoc();
@@ -126,6 +149,11 @@ if ($action === "update" || $action === "delete") {
 
     if ($action === "delete") {
         $del = $conn->prepare("DELETE FROM reviews WHERE id = ?");
+        if (!$del) {
+            http_response_code(500);
+            echo json_encode(["ok" => false, "error" => "Database delete failed."]);
+            exit;
+        }
         $del->bind_param("i", $reviewId);
         $ok = $del->execute();
         $del->close();
@@ -142,13 +170,18 @@ if ($action === "update" || $action === "delete") {
 
     $rating = filter_var($_POST["rating"] ?? 0, FILTER_VALIDATE_INT);
     $comment = trim($_POST["comment"] ?? "");
-    if ($rating === false || $rating < 1 || $rating > 5 || $comment === "") {
+    if ($rating === false || $rating < 1 || $rating > 5 || $comment === "" || mb_strlen($comment) > 1000) {
         http_response_code(400);
         echo json_encode(["ok" => false, "error" => "Invalid review update."]);
         exit;
     }
 
     $upd = $conn->prepare("UPDATE reviews SET rating = ?, comment = ? WHERE id = ?");
+    if (!$upd) {
+        http_response_code(500);
+        echo json_encode(["ok" => false, "error" => "Database update failed."]);
+        exit;
+    }
     $upd->bind_param("isi", $rating, $comment, $reviewId);
     $ok = $upd->execute();
     $upd->close();
