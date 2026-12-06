@@ -70,6 +70,6 @@ session_destroy();
 
 // Return to login page
 
-header("Location: login.html");
+header("Location: login.php");
 
 exit;
